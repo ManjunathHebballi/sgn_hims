@@ -28,8 +28,14 @@ $debugLogFile = $sessionPath . DIRECTORY_SEPARATOR . 'debug_login.log';
 include('../model/dbconnect.php');
 $newLogin = new userlogin;
 // print_r($_REQUEST);exit;
-$user=$_REQUEST['username'];
-$pass=$_REQUEST['password'];
+// Credentials only from the POST body (not the query string, where they would
+// land in server logs and browser history), and always as plain strings.
+$user = isset($_POST['username']) && is_string($_POST['username']) ? trim($_POST['username']) : '';
+$pass = isset($_POST['password']) && is_string($_POST['password']) ? $_POST['password'] : '';
+if ($user === '' || $pass === '') {
+    header('Location: ../index.php?e=1');
+    exit;
+}
 $login=$newLogin->verifyPassword($user,$pass);
 if ($login->num_rows == 0)
 {

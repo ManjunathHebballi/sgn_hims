@@ -96,36 +96,34 @@ class userlogin {
 
 
     function verifyPassword($inpuserName, $inpuserPassword) {
-
-
-        $username = "'" . $inpuserName . "'";
-        $userpwd = "'" . $inpuserPassword . "'";
-        // Connect to database
-
-        //  $this->dbconnect();
-        // Select database
         mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-        
+
         try {
             $con = mysqli_connect($this->dbHost, $this->dbUser, $this->dbPass, $this->dbName, (int)$this->dbport);
-            if (!$con) {
-                error_log("MySQL Connection failed: " . mysqli_connect_error());
-                die("Failed to Login: Database connection error. Host: {$this->dbHost}, User: {$this->dbUser}, DB: {$this->dbName}");
-            }
         } catch (Exception $e) {
+            // Log the detail; never show host, user or driver text on the login page.
             error_log("MySQL Connection exception: " . $e->getMessage());
-            die("Failed to Login: " . $e->getMessage());
+            die("Failed to Login: database connection error.");
         }
-         
-        $query = "SELECT  u.`name`, u.`last_name`, u.`designation`, u.`mobile`, d.`dept_name`, u.`role`,u.`id`,u.lab_department,u.store_id FROM `user` u LEFT JOIN `department` d on u.`department`=d.`id`
-                   WHERE u.`email` = $username AND u.`password` = md5($userpwd) AND u.`status` = 'active'";
-                    // echo $query;exit;      
-                  
-       $result = mysqli_query($con,$query);
-        // $myrow=mysqli_fetch_array($result);
 
-       
-        return $result;
+        // Username and password travel as bound parameters, never as part of
+        // the SQL text, so a value like  x' OR 1=1 --  is just a string that
+        // matches no account.
+        $query = "SELECT u.`name`, u.`last_name`, u.`designation`, u.`mobile`, d.`dept_name`,
+                         u.`role`, u.`id`, u.`lab_department`, u.`store_id`
+                  FROM `user` u
+                  LEFT JOIN `department` d ON u.`department` = d.`id`
+                  WHERE u.`email` = ? AND u.`password` = MD5(?) AND u.`status` = 'active'
+                  LIMIT 1";
+
+        $stmt = $con->prepare($query);
+        $user = (string)$inpuserName;
+        $pass = (string)$inpuserPassword;
+        $stmt->bind_param("ss", $user, $pass);
+        $stmt->execute();
+
+        // A mysqli_result, so the caller's num_rows / mysqli_fetch_assoc keep working.
+        return $stmt->get_result();
     } // End verifyPassword()
 
 
