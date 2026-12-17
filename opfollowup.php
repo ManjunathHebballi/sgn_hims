@@ -244,7 +244,7 @@ $dept=$newOP->selectOPregToday();
                                         <div class="col-md-3">
                                             <div class="form-group">
                                                 <label for="date"> Date</label>
-                                                <input value="<?php echo date("Y-m-d H:i"); ?>" type="datetime-local" class="form-control" name="date" id="date">
+                                                <input value="<?php echo date("Y-m-d\TH:i"); ?>" type="datetime-local" class="form-control" name="date" id="date">
                                             </div>
                                         </div>
                                         <div class="col-md-3">

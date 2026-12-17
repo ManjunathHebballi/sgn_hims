@@ -438,22 +438,35 @@ class addOP
   function revisitOP()
   {
 
-    $date = date("Y-m-d", strtotime($this->admdate));
-    $day = date("l", strtotime($this->admdate));
+    // An empty or unparseable date used to become 1970-01-01 (strtotime('') is
+    // false), so every follow-up got an OP number from 19700101 and the second
+    // one collided on the UNIQUE opd_no. Fall back to now.
+    $visitTs = strtotime((string) $this->admdate);
+    if ($visitTs === false || trim((string) $this->admdate) === '') {
+      $visitTs = time();
+    }
+    $date = date("Y-m-d", $visitTs);
+    $day = date("l", $visitTs);
     $newlogin = new userlogin;
     $con = $newlogin->dbconnect();
     $query = "SELECT * FROM data_table WHERE id=1";
     $iddata = mysqli_fetch_assoc(mysqli_query($con, $query));
     $opd = $iddata['table_id'] + 1;
-    $y = date("Ymd", strtotime($date));
+    $y = date("Ymd", $visitTs);
+
+    // Next number from what is actually in central_opd for that day. The old
+    // lookup aliased the column `uhid` but read `opd_no`, so it never found
+    // anything and always restarted at 0001. Taking the larger of this and the
+    // data_table counter also covers a counter that lags behind (OP numbers
+    // created by a page that does not advance it), which would otherwise hand
+    // out a number already in use.
+    $maxRow = mysqli_fetch_assoc(mysqli_query($con,
+      "SELECT MAX(CAST(SUBSTR(opd_no,3) AS UNSIGNED)) AS mx FROM central_opd WHERE opd_no LIKE 'OP{$y}%'"));
+    $nextFromTable = (!empty($maxRow['mx'])) ? ((int) $maxRow['mx'] + 1) : (int) ($y . '0001');
     if ($y !== substr((string)$opd, 0, 8)) {
-      $data = "SELECT SUBSTR(MAX(opd_no),3,13) as uhid FROM central_opd where opd_no like '%$y%'";
-      $op_no = mysqli_fetch_assoc(mysqli_query($con, $data));
-      if (isset($op_no['opd_no'])) {
-        $opd = $op_no['opd_no'] + 1;
-      } else {
-        $opd = $y . '0001';
-      }
+      $opd = $nextFromTable;
+    } else {
+      $opd = max((int) $opd, $nextFromTable);
     }
 
     $sql1 = "select ifnull(max(token),0) as tok from central_opd where date(date)='$date' and doctor='$this->doctor' and is_generated=0 ";
@@ -576,8 +589,19 @@ class addOP
     $revisitDistrict = mysqli_real_escape_string($con, (string) $revisitDistrict);
     $revisitPincode  = mysqli_real_escape_string($con, (string) $revisitPincode);
 
+    // Values copied from the previous visit go into the SQL text too: escape them,
+    // or a name / address with an apostrophe (e.g. D'SOUZA) breaks the insert.
+    $pr = array();
+    foreach ((array) $patientRow as $k => $v) {
+      $pr[$k] = mysqli_real_escape_string($con, (string) $v);
+    }
+    $customerIdSql = mysqli_real_escape_string($con, (string) $customerId);
+    $createdBySql  = mysqli_real_escape_string($con, (string) ($_SESSION['name'] ?? ''));
+    $deptSql       = (int) $this->department;
+    $doctorSql     = (int) $this->doctor;
+
     $sql = "INSERT INTO `central_opd`(`uhid`,`date`, `name`, `dob`, `age`, `gender`, `address`, `religion`, `caste`, `parent_name`, `education`, `marital_status`, `occupation`, `economic_state`, `bpl_no`,`annual_income`,`category`,`mobile`,`opd_no`,`diagnosis`, `dept_id`,`old_patient`,`doctor`,`created_by`,`token`,`patient_type`,`city`,`rx_id`,`abha_number`,`abha_address`,`state`,`district`,`pincode`)
-      values( '$patientRow[uhid]','$date','$patientRow[name]', $revisitDob, '$patientRow[age]', '$patientRow[gender]', '$revisitAddress',  '$patientRow[religion]', '$patientRow[caste]', '$patientRow[parent_name]', '$patientRow[education]', '$patientRow[marital_status]', '$patientRow[occupation]', '$patientRow[economic_state]', '$patientRow[bpl_no]','$patientRow[annual_income]','$patientRow[category]','$revisitMobile','OP$opd','$patientRow[diagnosis]','$this->department',1,'$this->doctor','$_SESSION[name]','$token','$patientRow[patient_type]','$revisitCity','$customerId','$revisitAbhaNo','$revisitAbhaAddr','$revisitState','$revisitDistrict','$revisitPincode')";
+      values( '$pr[uhid]','$date','$pr[name]', $revisitDob, '$pr[age]', '$pr[gender]', '$revisitAddress',  '$pr[religion]', '$pr[caste]', '$pr[parent_name]', '$pr[education]', '$pr[marital_status]', '$pr[occupation]', '$pr[economic_state]', '$pr[bpl_no]','$pr[annual_income]','$pr[category]','$revisitMobile','OP$opd','$pr[diagnosis]','$deptSql',1,'$doctorSql','$createdBySql','$token','$pr[patient_type]','$revisitCity','$customerIdSql','$revisitAbhaNo','$revisitAbhaAddr','$revisitState','$revisitDistrict','$revisitPincode')";
     // echo $sql;exit;
     $res = mysqli_query($con, $sql);
     if ($con->connect_error) {

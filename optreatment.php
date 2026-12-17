@@ -537,9 +537,12 @@ $exam_row = mysqli_fetch_assoc($exam_res);
                                     <hr />
                                     <div class="col-md-12 mt-3">
                                         <label>Diagnosis</label>
-                                        <select name="diagnosis[]" multiple id="diagnosis" class="form-control selectpicker" placeholder="Select Diagnosis" data-live-search="true">
+                                        <!-- Not .selectpicker: this one is searched over AJAX (icd_search.php),
+                                             because icd_codes is far too large to render as options. Only the
+                                             visit's saved diagnoses are printed here, pre-selected. -->
+                                        <select name="diagnosis[]" multiple id="diagnosis" class="form-control" placeholder="Select Diagnosis" style="width: 100%">
 
-                                            <?php lookupOptions($newTreat->getIcdCodes(), 'details', $exam_row['diagnosis'] ?? ''); ?>
+                                            <?php lookupOptions(false, 'details', $exam_row['diagnosis'] ?? ''); ?>
 
 
                                         </select>
@@ -1163,6 +1166,26 @@ $exam_row = mysqli_fetch_assoc($exam_res);
             <script>
                 $(".selectpicker").select2({
                     tags: true
+                });
+
+                // Diagnosis: search all of icd_codes as the user types. tags:true keeps
+                // free-typed diagnoses working; they are added to icd_codes on save.
+                $('#diagnosis').select2({
+                    tags: true,
+                    placeholder: 'Type at least 2 letters or an ICD code',
+                    minimumInputLength: 2,
+                    ajax: {
+                        url: 'icd_search.php',
+                        dataType: 'json',
+                        delay: 250,
+                        data: function(params) {
+                            return { q: params.term };
+                        },
+                        processResults: function(data) {
+                            return { results: (data && data.results) || [] };
+                        },
+                        cache: true
+                    }
                 });
 
                 // Build per-vaccine rows (manufacturer / lot / dose) from the immunization select.
