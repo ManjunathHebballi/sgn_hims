@@ -934,27 +934,49 @@ $con->close();
     // `lab_report1`, and ordered tests live in `lab` + `op_lab` rather than
     // `lab_test_parameter`. This is this project's own query, kept as-is; taking
     // HIMS's version would query tables that do not exist here.
-    function getPatientLab($id)
+    /**
+     * Ordered tests for a visit, or an EMPTY result when the query cannot run.
+     *
+     * `lab` / `op_lab` are missing from some databases (they are not in
+     * db/sgn_hospital_production.sql). There prepare() returns false, and calling
+     * bind_param() on it was a fatal error that cut optreatment.php off at the
+     * Lab table. Callers loop with mysqli_fetch_assoc(), so an empty
+     * mysqli_result lets the rest of the page render; the cause goes to the log.
+     */
+    private function getOrderedTests($id, $isRadio)
     {
         $newlogin = new userlogin;
         $con=$newlogin->dbconnect();
 
+        $stmt=$con->prepare("SELECT l.id, l.name, l.name AS test_name, MIN(ol.id) AS op_lab_id FROM `lab` l, op_lab ol WHERE l.id=ol.test_id AND ol.patient_id=? AND l.is_radio=? GROUP BY l.id, l.name ORDER BY l.id");
+        if ($stmt) {
+            $pid   = (int) $id;
+            $radio = (int) $isRadio;
+            $stmt->bind_param('ii', $pid, $radio);
+            if ($stmt->execute()) {
+                $res = $stmt->get_result();
+                if ($res) {
+                    return $res;
+                }
+            }
+        }
+
+        error_log('optreatmentClass1 ordered tests (is_radio=' . (int) $isRadio . ') query failed: ' . $con->error);
+        return $con->query("SELECT NULL AS id, NULL AS name, NULL AS test_name, NULL AS op_lab_id FROM DUAL WHERE 0");
+    }
+
+    function getPatientLab($id)
+    {
         // ONE ROW PER ORDERED TEST — the test's own name, never the individual
         // parameter names that make it up. Callers render `test_name`
         // (optreatment.php) or `name` (print_opcasesheet.php), so both aliases
         // carry the same test name. GROUP BY stops a test ordered twice from
         // listing twice.
-        $stmt=$con->prepare("SELECT l.id, l.name, l.name AS test_name, MIN(ol.id) AS op_lab_id FROM `lab` l, op_lab ol WHERE l.id=ol.test_id AND ol.patient_id=? AND l.is_radio=0 GROUP BY l.id, l.name ORDER BY l.id");
-        $stmt->bind_param('i',$id);
-        $stmt->execute();
-        return $stmt->get_result();
+        return $this->getOrderedTests($id, 0);
     }
     
     function getPatientLabRadio($id)
     {
-        $newlogin = new userlogin;                  
-        $con=$newlogin->dbconnect();
-     
         // Radiology is the exact mirror of getPatientLab(): the tests ORDERED for
         // this patient, from `lab` + `op_lab`, filtered on is_radio=1.
         //
@@ -963,10 +985,7 @@ $con->close();
         // (and rendered the result value, not a name). Ordered radiology tests
         // live in op_lab exactly like lab tests do, so this returns ONE ROW PER
         // TEST with the test's own name.
-        $stmt=$con->prepare("SELECT l.id, l.name, l.name AS test_name, MIN(ol.id) AS op_lab_id FROM `lab` l, op_lab ol WHERE l.id=ol.test_id AND ol.patient_id=? AND l.is_radio=1 GROUP BY l.id, l.name ORDER BY l.id");
-        $stmt->bind_param('i',$id);
-        $stmt->execute();
-        return $stmt->get_result();
+        return $this->getOrderedTests($id, 1);
     }
     function getMedic()
     {
